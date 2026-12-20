@@ -817,20 +817,20 @@
     </main>
   </div>
 
-  <script>
+  <script type="text/plain" data-app="1">
     // =========================================================================
     // CONSTANTES Y DATOS DE EJEMPLO
     // =========================================================================
     const STORAGE_KEY = "verificador_precios_productos_v2";
     // Catálogo compartido (se publica en el repositorio de GitHub y se lee desde la misma página)
-    const GH_REPO = "Ecraws/Verificador-de-precios";
+    const GH_REPO = "ecraws/Verificador-de-precios";
     const GH_BRANCH = "main";
     const GH_PATH = "catalogo.json";
     const ADMIN_KEY = "verificador_admin_v1";
     const TOKEN_KEY = "verificador_gh_token_v1";
     const AUTO_KEY = "verificador_auto_publicar_v1";
     // Versión de la app: se sube cada vez que se publica un cambio
-    const APP_VERSION = "56";
+    const APP_VERSION = "57";
     document.getElementById("app-version").textContent = "v" + APP_VERSION;
     const SHARED_KEY = "verificador_catalogo_publicado_v1";
     const DIRTY_KEY = "verificador_cambios_sin_publicar_v1";
@@ -854,13 +854,35 @@
     }
 
     // Modo administrador: se activa una vez abriendo el link con #admin (o si ya hay una clave guardada)
-    if (/admin/i.test(window.location.hash)) {
-      lsSet(ADMIN_KEY, "1");
+    // #admin activa el modo administrador. #publico muestra la vista pública en esta pestaña (para probar). Funciona también si se cambia el # con la página ya abierta.
+    const VISTA_PUBLICA_KEY = "verificador_vista_publica";
+    function aplicarHashAdmin() {
+      const h = window.location.hash;
+      if (/admin/i.test(h)) {
+        lsSet(ADMIN_KEY, "1");
+        try { sessionStorage.removeItem(VISTA_PUBLICA_KEY); } catch {}
+        return true;
+      }
+      if (/publico|salir/i.test(h)) {
+        try { sessionStorage.setItem(VISTA_PUBLICA_KEY, "1"); } catch {}
+        return true;
+      }
+      return false;
+    }
+    if (aplicarHashAdmin()) {
       try {
         history.replaceState(null, "", window.location.pathname + window.location.search);
       } catch {}
     }
-    let isAdmin = lsGet(ADMIN_KEY) === "1" || Boolean(lsGet(TOKEN_KEY));
+    let vistaPublica = false;
+    try { vistaPublica = sessionStorage.getItem(VISTA_PUBLICA_KEY) === "1"; } catch {}
+    let isAdmin = !vistaPublica && (lsGet(ADMIN_KEY) === "1" || Boolean(lsGet(TOKEN_KEY)));
+    window.addEventListener("hashchange", () => {
+      if (aplicarHashAdmin()) {
+        try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+        window.location.reload();
+      }
+    });
     
     const DEFAULT_PRODUCTS = [
       {
@@ -1014,7 +1036,7 @@
     }
     function loadProducts() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = window.__IDB_RAW || localStorage.getItem(STORAGE_KEY);
         if (!raw) {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PRODUCTS));
           return DEFAULT_PRODUCTS.map((p) => ({ ...p }));
@@ -1029,7 +1051,14 @@
     // Devuelve true si se guardó; false si el navegador no tiene espacio.
     function saveProducts(list) {
       try {
-        localStorage.setItem(STORAGE_KEY, codificarProductos(list));
+        const texto = codificarProductos(list);
+        if (window.__IDB_OK && window.__idbGuardar) {
+          // El catálogo completo no entra en localStorage (límite ~5 MB): se guarda en IndexedDB
+          window.__idbGuardar(texto);
+          try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        } else {
+          localStorage.setItem(STORAGE_KEY, texto);
+        }
         if (isAdmin) lsSet(DIRTY_KEY, "1");
         return true;
       } catch (err) {
@@ -1541,7 +1570,7 @@
         resultCard.innerHTML = `
           <span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-900 mb-2">NO ENCONTRADO</span>
           <h3 class="text-lg sm:text-xl font-extrabold text-slate-900">Producto no registrado</h3>
-          <p class="text-xs sm:text-sm text-slate-600 mt-1">Consultá el precio en caja o cargalo en la pestaña <strong>Excel y Gestión</strong>.</p>
+          <p class="text-xs sm:text-sm text-slate-600 mt-1">Consultá el precio en caja${isAdmin ? " o cargalo en la pestaña <strong>Excel y Gestión</strong>" : ""}.</p>
           ${codeInfoHtml}
         `;
         return;
@@ -6095,7 +6124,8 @@
     if (isAdmin) revisarPublicacion();
     if (!isAdmin) {
       // Los demás dispositivos solo consultan: no ven la pestaña de gestión
-      document.getElementById("main-nav").classList.add("hidden");
+      document.getElementById("main-nav").style.display = "none";
+      tabAdmin.style.display = "none";
       syncSharedCatalog();
       document.addEventListener("visibilitychange", () => {
         if (!document.hidden && Date.now() - lastSharedSync > 60000) syncSharedCatalog();
@@ -6120,7 +6150,7 @@
     }
   </script>
 
-  <script>
+  <script type="text/plain" data-app="1">
     // =========================================================================
     // V56: BASE MAESTRA + PADRÓN SIMPLIFICADO (SIN PRECIO DIFERENCIADO)
     //      + COMPARADOR ÚLTIMO VS ANTEÚLTIMO PADRÓN (IndexedDB)
@@ -6545,5 +6575,45 @@
     })();
   </script>
 
+  <!-- Arranque: primero se lee el catálogo guardado en IndexedDB y después se ejecuta la app -->
+  <script>
+    (function () {
+      var DB = "verificador_productos_db", ST = "kv", KEY = "productos", LS_KEY = "verificador_precios_productos_v2";
+      var iniciada = false;
+      function arrancar() {
+        if (iniciada) return;
+        iniciada = true;
+        var nodos = document.querySelectorAll("script[data-app]");
+        for (var i = 0; i < nodos.length; i++) {
+          var s = document.createElement("script");
+          s.text = nodos[i].textContent;
+          document.body.appendChild(s);
+        }
+      }
+      function respaldoLS(texto) { try { localStorage.setItem(LS_KEY, texto); } catch (e) {} }
+      try {
+        var rq = indexedDB.open(DB, 1);
+        rq.onupgradeneeded = function () { rq.result.createObjectStore(ST); };
+        rq.onsuccess = function () {
+          var db = rq.result;
+          window.__IDB_OK = true;
+          window.__idbGuardar = function (texto) {
+            try {
+              var tx = db.transaction(ST, "readwrite");
+              tx.objectStore(ST).put(texto, KEY);
+              tx.onerror = tx.onabort = function () { respaldoLS(texto); };
+            } catch (e) { respaldoLS(texto); }
+          };
+          try {
+            var g = db.transaction(ST, "readonly").objectStore(ST).get(KEY);
+            g.onsuccess = function () { window.__IDB_RAW = g.result || null; arrancar(); };
+            g.onerror = arrancar;
+          } catch (e) { arrancar(); }
+        };
+        rq.onerror = rq.onblocked = arrancar;
+      } catch (e) { arrancar(); }
+      setTimeout(arrancar, 4000);
+    })();
+  </script>
 </body>
 </html>

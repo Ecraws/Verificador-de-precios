@@ -1,7 +1,7 @@
 /* Service worker del Verificador de Precios: permite usar la app sin conexión.
    - Archivos de la app y librerías: se guardan al primer uso.
    - index.html y catalogo.json: siempre se intenta bajar lo más nuevo; si no hay internet, usa lo guardado. */
-const CACHE = "verificador-v1";
+const CACHE = "verificador-v2";
 const BASICOS = ["./", "index.html", "manifest.webmanifest", "icono-192.png", "icono-512.png",
   "librerias/tailwind.js", "librerias/tailwind.css", "librerias/inter.css",
   "librerias/html5-qrcode.min.js", "librerias/xlsx.full.min.js"];
