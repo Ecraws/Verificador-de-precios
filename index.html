@@ -294,6 +294,16 @@
         <p id="cuenta-ahorro" class="hidden mt-1 text-sm font-bold text-emerald-700"></p>
         <p class="mt-1 text-[11px] text-slate-400">Total orientativo: confirmá el importe final en caja.</p>
       </section>
+      <div id="destino-bar" class="hidden oculto-cliente bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700">
+        <label>Lo que escaneo va a: <select id="destino-escaneo" class="border border-slate-300 rounded-lg px-2 py-2 bg-white"><option value="no">Ninguna lista</option><option value="carteles">Carteles</option><option value="gondola">Precios de góndola</option></select></label>
+        <button id="btn-gondola-ver" type="button" class="px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 text-white">Precios de góndola</button>
+      </div>
+      <section id="gondola-section" class="hidden oculto-cliente bg-white rounded-2xl border border-slate-200 p-4">
+        <div class="flex justify-between"><h2 class="text-sm font-bold">Precios que faltan en la góndola</h2><button id="btn-gondola-vaciar" type="button" class="text-xs font-bold text-slate-500">Vaciar</button></div>
+        <div id="gondola-list" class="divide-y divide-slate-100"></div>
+        <button id="btn-gondola-pdf" type="button" class="mt-3 w-full px-4 py-3 rounded-xl text-sm font-bold bg-blue-600 text-white disabled:opacity-50">Descargar PDF</button>
+        <p id="gondola-aviso" class="mt-2 text-xs text-rose-700"></p>
+      </section>
       <!-- Carteles para imprimir -->
       <section id="carteles-section" class="hidden oculto-cliente bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
         <div class="flex items-center justify-between mb-1">
@@ -301,7 +311,7 @@
           <span class="flex items-center gap-3"><button id="btn-carteles-impresos" type="button" class="hidden text-xs font-bold text-slate-500 hover:text-emerald-700 cursor-pointer">Quitar impresos</button>
           <button id="btn-carteles-clear" type="button" class="text-xs font-bold text-slate-400 hover:text-rose-600 cursor-pointer">Vaciar</button></span>
         </div>
-        <label class="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 py-1.5"><input id="carteles-auto" type="checkbox" checked /> Agregar solo lo que escaneo o busco</label>
+        
         <div class="flex flex-wrap items-center gap-2 py-1.5 text-xs sm:text-sm font-semibold text-slate-700"><label class="flex items-center gap-1.5">Márgenes de la hoja <select id="carteles-margen" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white"><option value="5">Chico</option><option value="8">Normal</option><option value="12">Grande</option></select></label><button id="btn-carteles-prueba" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Imprimir hoja de prueba</button></div>
         <p id="carteles-vacia" class="text-sm text-slate-400 py-2">Escaneá productos y se van juntando acá. Después los imprimís todos de una vez, un cartel por hoja.</p>
         <div id="carteles-list" class="divide-y divide-slate-100"></div>
@@ -1909,6 +1919,16 @@
           nota.textContent = cartelesAgregar(hit.product) ? "✓ Agregado a los carteles para imprimir" : "Este producto ya estaba en los carteles";
           resultCard.appendChild(nota);
         }
+        if (destinoEscaneo() === "gondola") {
+          nota.textContent = gondolaAgregar(hit.product) ? "✓ Agregado a precios de góndola" : "Ya estaba en precios de góndola";
+          resultCard.appendChild(nota);
+        }
+        const gon = document.createElement("button");
+        gon.type = "button";
+        gon.className = "mt-4 mr-2 px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-white";
+        gon.textContent = "＋ Precio de góndola";
+        gon.addEventListener("click", () => { gon.textContent = gondolaAgregar(hit.product) ? "✓ Agregado a góndola" : "Ya estaba en góndola"; });
+        resultCard.appendChild(gon);
         const mas = document.createElement("button");
         mas.type = "button";
         mas.className = "mt-4 mr-2 px-4 py-2 rounded-xl text-xs font-bold bg-white border border-slate-300 text-blue-700 hover:bg-blue-50 transition cursor-pointer";
@@ -3497,6 +3517,127 @@
       // Un precio "llevando N" solo vale si se llevan N o más
       return r.kind === "llevando" && r.units && item.q < r.units ? r.regular : r.price;
     }
+    // ----- Precios de góndola: lista aparte de los carteles + PDF A4 de 3 x 7 etiquetas -----
+    const GONDOLA_KEY = "verificador_gondola_v1";
+    const DESTINO_KEY = "verificador_destino_escaneo_v1";
+    let gondolaAbierta = false;
+    function gondolaLeer() {
+      const l = leerJson(GONDOLA_KEY, []);
+      return Array.isArray(l) ? l.filter((x) => x && typeof x.c === "string") : [];
+    }
+    function gondolaGuardar(l) {
+      lsSet(GONDOLA_KEY, JSON.stringify(l));
+      gondolaRender();
+    }
+    function gondolaAgregar(p) {
+      const l = gondolaLeer();
+      if (l.some((x) => x.c === p.codigo_barras)) return false;
+      gondolaGuardar([...l, { c: p.codigo_barras, q: 1 }]);
+      return true;
+    }
+    function destinoEscaneo() {
+      return lsGet(DESTINO_KEY) || "no";
+    }
+    function gondolaRender() {
+      const el = (id) => document.getElementById(id);
+      const items = gondolaLeer().map((x) => ({ ...x, p: products.find((p) => p.codigo_barras === x.c) })).filter((x) => x.p);
+      const total = items.reduce((a, x) => a + x.q, 0);
+      el("destino-bar").classList.toggle("hidden", !isAdmin);
+      el("destino-escaneo").value = destinoEscaneo();
+      el("btn-gondola-ver").textContent = `Precios de góndola (${total})`;
+      el("gondola-section").classList.toggle("hidden", !(isAdmin && gondolaAbierta));
+      el("btn-gondola-pdf").disabled = !total;
+      el("btn-gondola-pdf").textContent = `Descargar PDF (${total} ${total === 1 ? "etiqueta" : "etiquetas"})`;
+      const box = el("gondola-list");
+      box.innerHTML = items.length ? "" : '<p class="text-sm text-slate-400 py-2">Todavía no hay productos sin precio en la lista.</p>';
+      items.forEach(({ p, q }) => {
+        const fila = document.createElement("div");
+        fila.className = "flex items-center gap-2 py-2";
+        const b = 'type="button" class="w-7 h-7 rounded-lg bg-slate-100 font-black text-slate-700"';
+        fila.innerHTML = `<span class="min-w-0 flex-1 text-sm font-semibold truncate">${escapeHtml(p.nombre)}</span><button ${b} data-d="-1">−</button><span class="w-6 text-center text-sm font-bold">${q}</span><button ${b} data-d="1">+</button><button ${b} data-d="0" aria-label="Quitar">✕</button>`;
+        fila.querySelectorAll("[data-d]").forEach((bt) =>
+          bt.addEventListener("click", () => {
+            const d = Number(bt.dataset.d);
+            gondolaGuardar(gondolaLeer().map((x) => (x.c !== p.codigo_barras ? x : d ? { ...x, q: Math.max(1, Math.min(99, x.q + d)) } : null)).filter(Boolean));
+          })
+        );
+        box.appendChild(fila);
+      });
+    }
+    const C128 = "212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112".split(" ");
+    /** Arma el PDF (texto) con las etiquetas: [{barras, interno, nombre, precio}] */
+    function gondolaPdfTexto(etiquetas, fecha) {
+      const W = 595.28, H = 841.89, M = 14, cw = (W - 2 * M) / 3, ch = (H - 2 * M) / 7;
+      const medir = document.createElement("canvas").getContext("2d");
+      const ancho = (t, s) => { medir.font = "bold 100px Arial, Helvetica, sans-serif"; return (medir.measureText(t).width * s) / 100; };
+      const n2 = (n) => n.toFixed(2);
+      const txt = (t, x, y, s, max) => {
+        const limpio = String(t).replace(/[^\x20-\xff]/g, "?");
+        const z = max ? Math.min(100, (max / ancho(limpio, s)) * 100) : 100;
+        return `BT /F1 ${s} Tf ${n2(z)} Tz ${n2(x)} ${n2(y)} Td (${limpio.replace(/[\\()]/g, "\\$&")}) Tj ET\n`;
+      };
+      const linea = (x1, y1, x2, y2) => `${n2(x1)} ${n2(y1)} m ${n2(x2)} ${n2(y2)} l S\n`;
+      const barras = (code, x, y, w, h) => {
+        const v = [...code].map((c) => c.charCodeAt(0) - 32).filter((n) => n >= 0 && n < 95);
+        const sum = v.reduce((a, n, i) => a + n * (i + 1), 104);
+        const patron = [104, ...v, sum % 103, 106].map((n) => C128[n]).join("");
+        const m = Math.min(1, w / [...patron].reduce((a, d) => a + Number(d), 0));
+        let out = "", px = x;
+        [...patron].forEach((d, i) => { if (i % 2 === 0) out += `${n2(px)} ${n2(y)} ${n2(d * m)} ${h} re f\n`; px += d * m; });
+        return out;
+      };
+      const paginas = [];
+      for (let i = 0; i < etiquetas.length; i += 21) {
+        let s = "0.8 w\n";
+        etiquetas.slice(i, i + 21).forEach((e, k) => {
+          const x = M + (k % 3) * cw, top = H - M - Math.floor(k / 3) * ch, y = top - ch;
+          s += `${n2(x + 1.5)} ${n2(y + 1.5)} ${n2(cw - 3)} ${n2(ch - 3)} re S\n`;
+          s += linea(x + 1.5, top - 17, x + cw - 1.5, top - 17) + linea(x + 1.5, top - 36, x + cw - 1.5, top - 36) + linea(x + 1.5, y + 19, x + cw - 1.5, y + 19);
+          s += txt(e.barras, x + 5, top - 12, 7.5, 58) + barras(e.barras, x + 68, top - 15, 88, 11) + txt(e.interno, x + cw - 28, top - 12, 7, 24);
+          s += txt(e.nombre, x + 5, top - 31, 12, cw - 10);
+          const p = e.precio.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          s += txt("$", x + 7, y + 34, 22) + txt(p, x + 26, y + 36, 33, cw - 33);
+          s += txt(fecha, x + 5, y + 7, 8) + txt("Cont  1", x + 52, y + 7, 8) + txt("Un: $ " + p, x + 100, y + 7, 8, cw - 106);
+        });
+        paginas.push(s);
+      }
+      const obj = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"];
+      const kids = [];
+      paginas.forEach((s) => {
+        const n = obj.length + 1;
+        kids.push(`${n} 0 R`);
+        obj.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${n + 1} 0 R >>`, `<< /Length ${s.length} >>\nstream\n${s}endstream`);
+      });
+      obj[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
+      let pdf = "%PDF-1.4\n";
+      const pos = obj.map((o, i) => { const at = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+      const xref = pdf.length;
+      pdf += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n${pos.map((a) => String(a).padStart(10, "0") + " 00000 n \n").join("")}`;
+      return pdf + `trailer\n<< /Size ${obj.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    }
+    function gondolaDescargar() {
+      const etiquetas = [], sinPrecio = [];
+      gondolaLeer().forEach((x) => {
+        const p = products.find((y) => y.codigo_barras === x.c);
+        if (!p) return;
+        const precio = parseNumOrNull(p.precio_regular);
+        if (!precio) return sinPrecio.push(p.nombre);
+        for (let i = 0; i < x.q; i++) etiquetas.push({ barras: p.codigo_barras, interno: p.codigo_interno || "", nombre: p.nombre || "", precio });
+      });
+      const aviso = document.getElementById("gondola-aviso");
+      aviso.textContent = sinPrecio.length ? `Sin precio cargado, no salieron en el PDF: ${sinPrecio.join(", ")}` : "";
+      if (!etiquetas.length) return;
+      const hoy = new Date().toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+      const bytes = Uint8Array.from(gondolaPdfTexto(etiquetas, hoy), (c) => c.charCodeAt(0));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      a.download = `precios_gondola_${hoy.replace(/\//g, "-")}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+
     // ----- Carteles: los productos que se escanean se juntan y se imprimen todos juntos -----
     const CARTELES_KEY = "verificador_carteles_v1";
     let cartelesAbierto = false;
@@ -3561,6 +3702,7 @@
       return pend.length ? pend : items;
     }
     function cartelesRender() {
+      gondolaRender();
       const items = cartelesItems();
       const pendientes = items.filter((x) => !x.i);
       const impresos = items.length - pendientes.length;
@@ -3583,6 +3725,7 @@
             <span class="w-7 text-center text-sm font-bold">${q}</span>
             <button type="button" data-mas class="w-7 h-7 rounded-lg bg-slate-100 font-black text-slate-700 cursor-pointer" aria-label="Más copias">+</button>
             ${p.es_combo ? "" : `<button type="button" data-reg class="ml-1 px-1.5 h-7 rounded-lg text-[10px] font-black cursor-pointer ${r ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"}" title="Cartel de precio regular (sin oferta)" aria-label="Cartel de precio regular">REG</button>`}
+            <button type="button" data-gon class="ml-1 px-1.5 h-7 rounded-lg text-[10px] font-black bg-slate-800 text-white" title="Pasar a precios de góndola">A góndola</button>
             <button type="button" data-quitar class="ml-1 w-7 h-7 rounded-lg bg-slate-100 font-black text-slate-500 hover:text-rose-600 cursor-pointer" aria-label="Quitar">✕</button>
           </span>`;
         const cambiar = (fn) => {
@@ -3593,6 +3736,11 @@
         fila.querySelector("[data-mas]").addEventListener("click", () => cambiar((x) => ({ ...x, q: Math.min(99, x.q + 1), i: 0 })));
         const reg = fila.querySelector("[data-reg]");
         if (reg) reg.addEventListener("click", () => cambiar((x) => ({ ...x, r: x.r ? 0 : 1, i: 0 })));
+        fila.querySelector("[data-gon]").addEventListener("click", () => {
+          gondolaAgregar(p);
+          cartelesGuardar(cartelesLeer().filter((x) => x.c !== p.codigo_barras));
+          cartelesRender();
+        });
         fila.querySelector("[data-quitar]").addEventListener("click", () => {
           cartelesGuardar(cartelesLeer().filter((x) => x.c !== p.codigo_barras));
           cartelesRender();
@@ -3601,7 +3749,7 @@
       });
     }
     function cartelesAutoActivo() {
-      return isAdmin && cartelesAbierto && document.getElementById("carteles-auto").checked;
+      return isAdmin && destinoEscaneo() === "carteles";
     }
     function cuentaAgregar(p) {
       const ex = cuenta.find((i) => i.p.codigo_barras === p.codigo_barras);
@@ -4874,6 +5022,7 @@
       lsSet(ADMIN_KEY, "1");
       isAdmin = true;
       document.getElementById("btn-carteles").classList.remove("hidden");
+      gondolaRender();
       ghTokenInput.value = "";
       refreshPublishUI();
     });
@@ -5824,6 +5973,10 @@
     });
 
     // ----- Cuenta rápida y modo cliente -----
+    document.getElementById("destino-escaneo").addEventListener("change", (e) => lsSet(DESTINO_KEY, e.target.value));
+    document.getElementById("btn-gondola-ver").addEventListener("click", () => { gondolaAbierta = !gondolaAbierta; gondolaRender(); });
+    document.getElementById("btn-gondola-pdf").addEventListener("click", gondolaDescargar);
+    document.getElementById("btn-gondola-vaciar").addEventListener("click", () => { if (window.confirm("¿Vaciar la lista de precios de góndola?")) gondolaGuardar([]); });
     document.getElementById("btn-carteles").addEventListener("click", () => {
       cartelesAbierto = !cartelesAbierto;
       cartelesRender();
@@ -5850,6 +6003,7 @@
       cartelesRender();
     });
     document.getElementById("btn-carteles").classList.toggle("hidden", !isAdmin);
+    gondolaRender();
     cartelesRender();
     cuentaCargar();
     document.getElementById("btn-cuenta").textContent = cuentaActiva ? "🧾 Cuenta rápida: activada" : "🧾 Cuenta rápida";
