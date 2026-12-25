@@ -309,6 +309,7 @@
         <div class="flex flex-wrap items-center gap-2 py-1.5 text-xs sm:text-sm font-semibold text-slate-700"><label class="flex items-center gap-1.5">Márgenes de la hoja <select id="carteles-margen" class="border border-slate-300 rounded-lg px-2 py-1 text-xs bg-white"><option value="5">Chico</option><option value="8">Normal</option><option value="12">Grande</option></select></label><button id="btn-carteles-prueba" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">Imprimir hoja de prueba</button></div>
         <p id="carteles-vacia" class="text-sm text-slate-400 py-2">Escaneá productos y se van juntando acá. Después los imprimís todos de una vez, un cartel por hoja.</p>
         <div id="carteles-list" class="divide-y divide-slate-100"></div>
+        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-700"><label for="carteles-tamano">Tamaño del cartel</label><select id="carteles-tamano" class="border border-slate-300 rounded-lg px-2 py-2 bg-white"><option value="chico">Chico (8 por hoja)</option><option value="mediano">Mediano (4 por hoja)</option><option value="grande">Grande (2 por hoja)</option><option value="extra">Extra grande (1 por hoja)</option></select><span id="carteles-tamano-info" class="text-xs text-slate-500"></span></div>
         <div class="mt-3 grid grid-cols-2 gap-2"><button id="btn-carteles-pdf" type="button" class="px-4 py-3 rounded-xl text-sm font-bold bg-slate-800 hover:bg-slate-900 text-white cursor-pointer disabled:opacity-50">⬇ Descargar PDF</button><button id="btn-carteles-xlsx" type="button" class="px-4 py-3 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">⬇ Descargar Excel</button></div>
         <button id="btn-carteles-print" type="button" class="mt-3 w-full px-4 py-3 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer disabled:opacity-50">🖨 Imprimir carteles</button>
       </div>
@@ -1727,6 +1728,7 @@
 
     function renderCatalogTable() {
       renderSummary();
+      try { gondolaRender(); cartelesRender(); } catch (e) { /* las listas de impresión se dibujan cuando termina de cargar el arranque */ }
       productCount.textContent = String(products.length);
       catalogTbody.innerHTML = "";
 
@@ -3566,7 +3568,7 @@
     }
 
     // ===== PDF propio (sin librerías): A4, texto y barras vectoriales =====
-    const PDF_W = 595.28, PDF_H = 841.89;
+    const PDF_W = 594.96, PDF_H = 841.92;
     const pdfN = (n) => Number(n).toFixed(2);
     let _pdfCtx = null;
     function pdfAncho(t, s, f) {
@@ -3595,14 +3597,10 @@
     /** Parte un texto en hasta `n` líneas que entren en `max`. */
     function pdfLineas(t, s, f, max, n) {
       const pal = pdfLimpio(t).split(/\s+/).filter(Boolean);
-      if (pdfAncho(pal.join(" "), s, f) <= max || n < 2) return [pal.join(" ")];
-      let mejor = [pal.join(" ")], corte = 0, dif = Infinity;
-      for (let i = 1; i < pal.length; i++) {
-        const a = pdfAncho(pal.slice(0, i).join(" "), s, f), b = pdfAncho(pal.slice(i).join(" "), s, f);
-        if (Math.abs(a - b) < dif) { dif = Math.abs(a - b); corte = i; }
-      }
-      if (corte) mejor = [pal.slice(0, corte).join(" "), pal.slice(corte).join(" ")];
-      return mejor;
+      if (pal.length < 2 || n < 2 || pdfAncho(pal.join(" "), s, f) <= max) return [pal.join(" ")];
+      let i = pal.length - 1;
+      while (i > 1 && pdfAncho(pal.slice(0, i).join(" "), s, f) > max) i--;
+      return [pal.slice(0, i).join(" "), pal.slice(i).join(" ")];
     }
     const pdfLin = (x1, y1, x2, y2, g = 0.6) => `${g} w ${pdfN(x1)} ${pdfN(y1)} m ${pdfN(x2)} ${pdfN(y2)} l S\n`;
     const pdfCaja = (x, y, w, h, g = 0.8) => `${g} w ${pdfN(x)} ${pdfN(y)} ${pdfN(w)} ${pdfN(h)} re S\n`;
@@ -3653,14 +3651,14 @@
       return { ops, texto };
     }
     /** Arma el archivo PDF (texto en latin1) con una cadena de contenido por página. */
-    function pdfDocumento(paginas) {
+    function pdfDocumento(paginas, ancho = PDF_W, alto = PDF_H) {
       const fuentes = ["Helvetica-Bold", "Courier-Bold", "Helvetica-BoldOblique", "Courier"];
       const obj = ["<< /Type /Catalog /Pages 2 0 R >>", "", ...fuentes.map((f) => `<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`)];
       const kids = [];
       paginas.forEach((s) => {
         const n = obj.length + 1;
         kids.push(`${n} 0 R`);
-        obj.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${n + 1} 0 R >>`, `<< /Length ${s.length} >>\nstream\n${s}endstream`);
+        obj.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ancho} ${alto}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${n + 1} 0 R >>`, `<< /Length ${s.length} >>\nstream\n${s}endstream`);
       });
       obj[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
       let pdf = "%PDF-1.4\n";
@@ -3695,43 +3693,39 @@
       window.XLSX.writeFile(wb, nombre);
     }
 
-    // ===== Etiqueta de precio de góndola (formato: nombre, precio grande, código, barras y fecha) =====
-    function pdfEtiquetaGondola(e, x, y, cw, ch, fecha) {
-      let s = pdfCaja(x + 1, y + 1, cw - 2, ch - 2, 0.7);
-      const yb = y + ch * 0.26;
-      s += pdfLin(x + 1, yb, x + cw - 1, yb, 0.7);
-      const nombre = pdfLineas(e.nombre, 9.5, "F1", cw - 14, 2);
-      const tn = nombre.length > 1 ? 9.5 : 11;
-      nombre.forEach((l, k) => { s += pdfTxt(l, x + 7, y + ch - 14 - k * 11, tn, { al: "c", max: cw - 14 }); });
+    // ===== Etiqueta de góndola: medidas del archivo "formato de precios" (A4, 3 columnas x 7 filas) =====
+    const GONDOLA_FMT = { w: 170.2, h: 99.0, xs: [33.7, 212.6, 391.5], ys: [28.5, 136.1, 243.7, 351.3, 458.9, 566.5, 674.1] };
+    function pdfEtiquetaGondola(e, x, yb, fecha) {
+      const cw = GONDOLA_FMT.w, ch = GONDOLA_FMT.h, top = yb + ch, T = (t) => top - t;
+      let s = pdfCaja(x + 0.4, yb + 0.4, cw - 0.8, ch - 0.8, 0.8);
+      s += pdfLin(x + 0.8, T(69.7), x + cw - 0.8, T(69.7), 0.7);
+      pdfLineas(e.nombre, 9.5, "F1", cw - 12, 2).forEach((l, k) => { s += pdfTxt(l, x + 6, T(13.2 + k * 11.4), 9.5, { al: "c", max: cw - 12 }); });
       const txt = e.precio.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const ent = txt.slice(0, txt.lastIndexOf(".")), dec = txt.slice(txt.lastIndexOf(".") + 1);
-      let S = 40;
-      const ancho = (S) => pdfAncho("$", S * 0.6, "F1") + S * 0.12 + pdfAncho(ent, S, "F1") + S * 0.06 + pdfAncho(".", S * 0.4, "F1") + pdfAncho(dec, S * 0.4, "F1");
-      while (S > 14 && ancho(S) > cw - 24) S -= 1;
-      let px = x + (cw - ancho(S)) / 2;
-      const base = yb + (ch * 0.74 - ch * 0.26) * 0.28 + (nombre.length > 1 ? 0 : 3);
-      s += pdfTxt("$", px, base, S * 0.6);
-      px += pdfAncho("$", S * 0.6, "F1") + S * 0.12;
-      s += pdfTxt(ent, px, base, S);
-      px += pdfAncho(ent, S, "F1") + S * 0.06;
-      s += pdfTxt("." + dec, px, base + S * 0.4, S * 0.4);
-      s += pdfTxt("depot.", x + cw - 8 - pdfAncho("depot.", 9, "F1"), yb + 5, 9);
-      const cod = e.interno ? "Cod: " + e.interno : "";
-      const wf = pdfAncho(fecha, 6.5, "F4"), wc = pdfAncho(cod, 6.5, "F4");
-      s += pdfTxt(cod, x + 6, y + 13, 6.5, { f: "F4" }) + pdfTxt(fecha, x + cw - 6 - wf, y + 13, 6.5, { f: "F4" });
-      const bx = x + 6 + wc + 6, bw = x + cw - 6 - wf - 6 - bx;
-      const b = pdfBarras(e.barras, bx, y + 9, bw, ch * 0.26 - 13);
-      s += b.ops;
-      s += pdfTxt(b.texto, bx, y + 3, 5.5, { f: "F4", al: "c", max: bw });
+      const izq = "$ " + ent;
+      const total = (S) => izq.length * 0.6 * S + ((dec.length + 1) * 0.6 * S) / 2;
+      let S = 28;
+      while (S > 12 && total(S) > cw - 16) S -= 0.5;
+      const px = x + (cw - total(S)) / 2 + 2;
+      s += pdfTxt(izq, px, T(52.4), S, { f: "F2" });
+      s += pdfTxt("." + dec, px + izq.length * 0.6 * S, T(52.4 - S * 0.375), S / 2, { f: "F2" });
+      s += pdfTxt("depot.", x + cw - 8.7 - pdfAncho("depot.", 8, "F1"), T(64.5), 8);
+      const b = pdfBarras(e.barras, x + 27.8, T(91.6), 101.6, 19.2);
+      s += b.ops + pdfTxt(b.texto, x + 27.8, T(97.5), 4.8, { f: "F4", al: "c", max: 101.6 });
+      const cod = String(e.interno || "");
+      if (cod) {
+        if (("Cod: " + cod).length * 3.3 > 21) s += pdfTxt("Cod:", x + 5.3, T(82.8), 5.5, { f: "F4" }) + pdfTxt(cod, x + 5.3, T(88.6), 5.5, { f: "F4", max: 21 });
+        else s += pdfTxt("Cod: " + cod, x + 5.3, T(85.5), 5.5, { f: "F4" });
+      }
+      s += pdfTxt(fecha, x + 165.4 - pdfAncho(fecha, 5.5, "F4"), T(85.5), 5.5, { f: "F4" });
       return s;
     }
     function gondolaPdf(etiquetas, fecha) {
-      const M = 14, cw = (PDF_W - 2 * M) / 3, ch = (PDF_H - 2 * M) / 7;
       const paginas = [];
       for (let i = 0; i < etiquetas.length; i += 21) {
         let s = "";
         etiquetas.slice(i, i + 21).forEach((e, k) => {
-          s += pdfEtiquetaGondola(e, M + (k % 3) * cw, PDF_H - M - (Math.floor(k / 3) + 1) * ch, cw, ch, fecha);
+          s += pdfEtiquetaGondola(e, GONDOLA_FMT.xs[k % 3], PDF_H - GONDOLA_FMT.ys[Math.floor(k / 3)] - GONDOLA_FMT.h, fecha);
         });
         paginas.push(s);
       }
@@ -3765,63 +3759,66 @@
         desde: esOferta ? p.desde || "" : "", hasta: esOferta ? p.hasta || "" : "",
       };
     }
-    function pdfCartel(d, x, y, cw, ch) {
-      const OSC = [0.17, 0.18, 0.15];
-      const filas = [["h", 0.15], ["n", 0.17], ["s", 0.08], ["p", 0.3]];
-      if (d.lista) filas.push(["l", 0.2]);
-      if (d.validez) filas.push(["v", 0.08]);
-      const tot = filas.reduce((a, f) => a + f[1], 0);
-      let s = "", top = y + ch;
-      const ys = {};
-      filas.forEach(([k, w]) => { const h = (w / tot) * ch; ys[k] = [top - h, h]; top -= h; });
-      s += pdfCaja(x, y, cw, ch, 1.2);
-      const cut = x + cw * 0.6;
-      const [hy, hh] = ys.h;
-      s += pdfRelleno(x, hy, cw * 0.6, hh, OSC) + pdfLin(cut, hy, cut, hy + hh, 0.6);
-      s += pdfTxt(d.arriba, x + 4, hy + hh * 0.3, Math.min(20, hh * 0.62), { al: "c", max: cw * 0.6 - 8, color: [1, 1, 1] });
-      s += pdfTxt("depot.", cut + 4, hy + hh * 0.28, Math.min(17, hh * 0.58), { al: "c", max: cw * 0.4 - 8 });
-      Object.keys(ys).slice(1).forEach((k) => { s += pdfLin(x, ys[k][0] + ys[k][1], x + cw, ys[k][0] + ys[k][1], 0.6); });
-      const [ny, nh] = ys.n;
-      const ln = pdfLineas(d.nombre, 11, "F1", cw - 16, 2);
-      const tam = ln.length > 1 ? 10 : 12;
-      ln.forEach((l, k) => { s += pdfTxt(l, x + 8, ny + nh / 2 + (ln.length > 1 ? 3 - k * 11 : -4), tam, { al: "c", max: cw - 16 }); });
-      const [sy, sh] = ys.s;
-      s += pdfTxt(d.sku, x + 6, sy + sh * 0.32, 7, { f: "F3", max: cw * 0.4 });
-      s += pdfTxt(d.linea, x + cw * 0.4, sy + sh * 0.32, 7.5, { f: "F3", al: "r", max: cw * 0.6 - 6 });
-      const [py, ph] = ys.p;
-      let S = 44;
-      const anc = (S) => pdfAncho("$", S * 0.6, "F1") + S * 0.1 + pdfAncho(d.precioTxt, S, "F1") + S * 0.06 + pdfAncho("C/U", S * 0.3, "F1");
-      while (S > 14 && anc(S) > cw - 20) S -= 1;
-      let px = x + (cw - anc(S)) / 2;
-      const bs = py + (ph - S * 0.72) / 2;
-      s += pdfTxt("$", px, bs, S * 0.6);
-      px += pdfAncho("$", S * 0.6, "F1") + S * 0.1;
-      s += pdfTxt(d.precioTxt, px, bs, S);
-      px += pdfAncho(d.precioTxt, S, "F1") + S * 0.06;
-      s += pdfTxt("C/U", px, bs, S * 0.3);
-      if (d.lista) {
-        const [ly, lh] = ys.l, mid = x + cw / 2;
-        s += pdfLin(mid, ly, mid, ly + lh, 0.6);
-        s += pdfTxt("PRECIO DE LISTA", x, ly + lh * 0.68, 6.5, { al: "c", max: cw / 2 }) + pdfTxt(d.listaTxt, x, ly + lh * 0.22, 11, { f: "F2", al: "c", max: cw / 2 - 6 });
-        s += pdfTxt("AHORRASTE", mid, ly + lh * 0.68, 6.5, { al: "c", max: cw / 2 }) + pdfTxt(d.ahorroTxt, mid, ly + lh * 0.22, 11, { f: "F2", al: "c", max: cw / 2 - 6 });
+    // ===== Carteles: medidas de los archivos "formato carteles" (chico, mediano, grande y extra grande) =====
+    // Todo en puntos (1 pt = 1/72"), desde la esquina superior izquierda de cada cartel. ln = líneas entre filas; hw = ancho del encabezado oscuro; dv = divisor de "precio de lista / ahorraste".
+    const CARTEL_FORMATOS = {
+      chico: { nombre: "Chico", info: "8 por hoja, vertical", pag: [594.96, 841.92], w: 240.7, h: 194.2, xs: [51.0, 303.0], ys: [22.5, 225.0, 426.7, 628.5], hw: 156.0, ln: [33.4, 71.2, 96.0, 147.0, 179.2], dv: 120.0, sz: { off: 19.5, dep: 15, nom: 10.5, sku: 8.2, lle: 9.5, pre: 33.7, cu: 15.2, lab: 6.7, val: 10.5, vv: 6.4 } },
+      mediano: { nombre: "Mediano", info: "4 por hoja, horizontal", pag: [841.92, 594.96], w: 393.0, h: 290.2, xs: [22.5, 426.7], ys: [3.5, 301.3], hw: 254.2, ln: [49.4, 106.5, 143.2, 220.5, 268.5], dv: 195.7, sz: { off: 29.2, dep: 22.5, nom: 15.7, sku: 12.4, lle: 14.2, pre: 50.6, cu: 22.8, lab: 10.1, val: 15.7, vv: 9.6 } },
+      grande: { nombre: "Grande", info: "2 por hoja, vertical", pag: [594.96, 841.92], w: 549.7, h: 404.2, xs: [22.5], ys: [22.5, 426.7], hw: 357.0, ln: [76.4, 174.0, 215.2, 321.0, 380.2], dv: 274.5, sz: { off: 43.3, dep: 30.6, nom: 21.7, sku: 14.7, lle: 16.9, pre: 70.1, cu: 31.6, lab: 12.7, val: 19.1, vv: 10.8 } },
+      extra: { nombre: "Extra grande", info: "1 por hoja, horizontal", pag: [841.92, 594.96], w: 796.5, h: 549.7, xs: [22.5], ys: [22.5], hw: 516.7, ln: [92.2, 198.7, 267.7, 421.5, 511.5], dv: 397.5, sz: { off: 54.6, dep: 42.0, nom: 29.4, sku: 23.1, lle: 26.6, pre: 94.5, cu: 42.5, lab: 18.9, val: 29.4, vv: 17.8 } },
+    };
+    const CARTEL_TAM_KEY = "verificador_cartel_tamano_v1";
+    function cartelTamanoActual() {
+      const v = lsGet(CARTEL_TAM_KEY);
+      return CARTEL_FORMATOS[v] ? v : "chico";
+    }
+    function pdfCartel(d, x, yb, F) {
+      const OSC = [0.4, 0.4, 0.4], { w, h, sz } = F, top = yb + h, T = (t) => top - t;
+      const cap = (S) => S * 0.36; // medio alto de las letras: para centrar en la fila
+      const [l1, l2, l3, l4, l5] = F.ln;
+      const conLista = Boolean(d.lista), conVal = Boolean(d.validez);
+      const finPrecio = conLista ? l4 : conVal ? l5 : h;
+      const finLista = conVal ? l5 : h;
+      let s = pdfRelleno(x, T(l1), F.hw, l1, OSC);
+      s += pdfCaja(x, yb, w, h, 1.2) + pdfLin(x, T(l1), x + w, T(l1), 0.9) + pdfLin(x, T(l2), x + w, T(l2), 0.9) + pdfLin(x, T(l3), x + w, T(l3), 0.9);
+      if (conLista) s += pdfLin(x, T(l4), x + w, T(l4), 0.9) + pdfLin(x + F.dv, T(l4), x + F.dv, T(l5 === undefined ? h : finLista), 0.9);
+      if (conVal) s += pdfLin(x, T(l5), x + w, T(l5), 0.9);
+      s += pdfTxt(d.arriba, x + 6, T(l1 / 2) - cap(sz.off), sz.off, { al: "c", max: F.hw - 12, color: [1, 1, 1] });
+      s += pdfTxt("depot.", x + F.hw + 6, T(l1 / 2) - cap(sz.dep), sz.dep, { al: "c", max: w - F.hw - 12 });
+      const nl = pdfLineas(d.nombre, sz.nom, "F1", w - 24, 2), sn = nl.length > 1 ? sz.nom * 0.82 : sz.nom;
+      nl.forEach((l, k) => { s += pdfTxt(l, x + 12, T((l1 + l2) / 2 + (nl.length > 1 ? (k - 0.5) * sn * 1.15 : 0)) - cap(sn), sn, { al: "c", max: w - 24 }); });
+      s += pdfTxt(d.sku, x + w * 0.024, T((l2 + l3) / 2) - cap(sz.sku), sz.sku, { f: "F3", max: w * 0.4 });
+      s += pdfTxt(d.linea, x + w * 0.4, T((l2 + l3) / 2) - cap(sz.lle), sz.lle, { f: "F3", al: "r", max: w * 0.6 - w * 0.024 });
+      let S = sz.pre;
+      const anc = (S) => pdfAncho("$ ", S, "F1") + pdfAncho(d.precioTxt, S, "F1") + pdfAncho("C/U", S * 0.45, "F1");
+      while (S > 12 && anc(S) > w - 24) S -= 1;
+      const by = T((l3 + finPrecio) / 2) - cap(S) * 1.45;
+      let px = x + (w - anc(S)) / 2;
+      s += pdfTxt("$", px, by, S);
+      px += pdfAncho("$ ", S, "F1");
+      s += pdfTxt(d.precioTxt, px, by, S);
+      px += pdfAncho(d.precioTxt, S, "F1");
+      s += pdfTxt("C/U", px, by, S * 0.45);
+      if (conLista) {
+        const rh = finLista - l4, m = x + F.dv, ow = F.dv, rw = w - F.dv;
+        s += pdfTxt("PRECIO DE LISTA", x, T(l4 + rh * 0.36), sz.lab, { al: "c", max: ow }) + pdfTxt(d.listaTxt, x, T(l4 + rh * 0.8), sz.val, { f: "F2", al: "c", max: ow - 8 });
+        s += pdfTxt("AHORRASTE", m, T(l4 + rh * 0.36), sz.lab, { al: "c", max: rw }) + pdfTxt(d.ahorroTxt, m, T(l4 + rh * 0.8), sz.val, { f: "F2", al: "c", max: rw - 8 });
       }
-      if (d.validez) {
-        const [vy, vh] = ys.v;
-        s += pdfTxt(d.validez, x + 4, vy + vh * 0.3, 6.5, { al: "c", max: cw - 8 });
-      }
+      if (conVal) s += pdfTxt(d.validez, x + 6, T((l5 + h) / 2) - cap(sz.vv), sz.vv, { al: "c", max: w - 12 });
       return s;
     }
-    function cartelesPdf(cartas) {
-      const M = 12, G = 6, cw = (PDF_W - 2 * M - G) / 2, ch = (PDF_H - 2 * M - 3 * G) / 4;
+    function cartelesPdf(cartas, fmt) {
+      const F = CARTEL_FORMATOS[fmt] || CARTEL_FORMATOS.chico, H = F.pag[1], porHoja = F.xs.length * F.ys.length;
       const paginas = [];
-      for (let i = 0; i < cartas.length; i += 8) {
+      for (let i = 0; i < cartas.length; i += porHoja) {
         let s = "";
-        cartas.slice(i, i + 8).forEach((d, k) => {
-          s += pdfCartel(d, M + (k % 2) * (cw + G), PDF_H - M - (Math.floor(k / 2) + 1) * ch - Math.floor(k / 2) * G, cw, ch);
+        cartas.slice(i, i + porHoja).forEach((d, k) => {
+          const col = k % F.xs.length, fila = Math.floor(k / F.xs.length);
+          s += pdfCartel(d, F.xs[col], H - F.ys[fila] - F.h, F);
         });
         paginas.push(s);
       }
-      return pdfDocumento(paginas);
+      return pdfDocumento(paginas, F.pag[0], F.pag[1]);
     }
 
     // ===== Lista de etiquetas de góndola =====
@@ -3911,7 +3908,7 @@
       if (!aImprimir.length) return;
       const cartas = aImprimir.flatMap(({ p, q, r }) => Array(q).fill(cartelDatos(p, { regular: Boolean(r) })));
       if (cartas.length > 80 && !window.confirm(`El PDF va a tener ${cartas.length} carteles. ¿Seguir?`)) return;
-      descargarArchivo(cartelesPdf(cartas), nombrePdfHoy("carteles_oferta"), "application/pdf");
+      descargarArchivo(cartelesPdf(cartas, cartelTamanoActual()), nombrePdfHoy("carteles_oferta_" + cartelTamanoActual()), "application/pdf");
       const hechos = new Set(aImprimir.map((x) => x.p.codigo_barras));
       cartelesGuardar(cartelesLeer().map((x) => (hechos.has(x.c) ? { ...x, i: 1 } : x)));
       cartelesRender();
@@ -6297,6 +6294,11 @@
       document.getElementById("det-carteles").scrollIntoView({ behavior: "smooth" });
     });
     document.getElementById("det-carteles").addEventListener("toggle", (e) => { cartelesAbierto = e.target.open; });
+    const selTam = document.getElementById("carteles-tamano");
+    const infoTam = () => { const f = CARTEL_FORMATOS[cartelTamanoActual()]; document.getElementById("carteles-tamano-info").textContent = f.info; };
+    selTam.value = cartelTamanoActual();
+    infoTam();
+    selTam.addEventListener("change", () => { lsSet(CARTEL_TAM_KEY, selTam.value); infoTam(); });
     document.getElementById("btn-carteles-pdf").addEventListener("click", cartelesDescargarPdf);
     document.getElementById("btn-carteles-xlsx").addEventListener("click", cartelesDescargarExcel);
     document.getElementById("btn-gondola-pdf").addEventListener("click", gondolaDescargarPdf);
